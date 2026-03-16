@@ -1,0 +1,511 @@
+// Add a global error listener for easier debugging
+window.addEventListener('error', function(event) {
+    console.error('Global Error caught:', event.message || event);
+    alert('App Error: ' + (event.message || event) + '\nPlease check console.');
+});
+
+// State Management
+let appData = {
+    activeBatchId: null,
+    batches: {}
+};
+
+// DOM Elements
+const form = document.getElementById('add-item-form');
+const buyerNameInput = document.getElementById('buyer-name');
+const cardDetailsInput = document.getElementById('card-details');
+const bidAmountInput = document.getElementById('bid-amount');
+const buyersContainer = document.getElementById('buyers-container');
+const clearBatchBtn = document.getElementById('clear-batch-btn');
+const deleteBatchBtn = document.getElementById('delete-batch-btn');
+const newBatchBtn = document.getElementById('new-batch-btn');
+const batchSelect = document.getElementById('batch-select');
+const currentBatchNameLabel = document.getElementById('current-batch-name');
+const statsTotalUnpaid = document.getElementById('stats-total-unpaid');
+const statsTotalPaid = document.getElementById('stats-total-paid');
+const toast = document.getElementById('toast');
+
+// Load from local storage
+function loadData() {
+    try {
+        const saved = localStorage.getItem('optcg_auction_app_data');
+        if (saved) {
+            appData = JSON.parse(saved);
+            
+            if (!appData || typeof appData !== 'object' || Array.isArray(appData)) {
+                initDefaultBatch();
+            } else {
+                if (!appData.batches || Object.keys(appData.batches).length === 0) {
+                    initDefaultBatch();
+                }
+                if (!appData.activeBatchId || !appData.batches[appData.activeBatchId]) {
+                    appData.activeBatchId = Object.keys(appData.batches)[0];
+                }
+            }
+        } else {
+            // Migration from V1
+            const oldData = localStorage.getItem('optcg_auction_data');
+            initDefaultBatch();
+            
+            if (oldData) {
+                const parsedOld = JSON.parse(oldData);
+                const batchId = appData.activeBatchId;
+                if (parsedOld && typeof parsedOld === 'object') {
+                    Object.keys(parsedOld).forEach(buyer => {
+                        appData.batches[batchId].buyers[buyer] = {
+                            isPaid: false,
+                            items: Array.isArray(parsedOld[buyer]) ? parsedOld[buyer] : []
+                        };
+                    });
+                }
+                localStorage.removeItem('optcg_auction_data');
+            }
+        }
+    } catch (e) {
+        console.error('Error in loadData', e);
+        initDefaultBatch();
+    }
+    
+    renderBatchSelect();
+    renderDashboard();
+}
+
+function initDefaultBatch() {
+    const defaultId = 'batch_' + Date.now();
+    appData = {
+        activeBatchId: defaultId,
+        batches: {}
+    };
+    appData.batches[defaultId] = {
+        id: defaultId,
+        name: 'Batch ' + new Date().toLocaleDateString(),
+        createdAt: Date.now(),
+        buyers: {}
+    };
+}
+
+// Save to local storage
+function saveData() {
+    try {
+        localStorage.setItem('optcg_auction_app_data', JSON.stringify(appData));
+    } catch (e) {
+        console.error('Error saving data:', e);
+    }
+}
+
+// Get Active Batch safely
+function getActiveBatch() {
+    if (!appData || !appData.batches || !appData.activeBatchId) return null;
+    return appData.batches[appData.activeBatchId];
+}
+
+// Create New Batch
+if (newBatchBtn) {
+    newBatchBtn.addEventListener('click', () => {
+        const batchName = prompt("Enter a name for the new batch (e.g., 'March 15 Auction'):");
+        if (!batchName || !batchName.trim()) return;
+        
+        const id = 'batch_' + Date.now();
+        appData.batches[id] = {
+            id: id,
+            name: batchName.trim(),
+            createdAt: Date.now(),
+            buyers: {}
+        };
+        appData.activeBatchId = id;
+        
+        saveData();
+        renderBatchSelect();
+        renderDashboard();
+    });
+}
+
+// Switch Batch
+if (batchSelect) {
+    batchSelect.addEventListener('change', (e) => {
+        appData.activeBatchId = e.target.value;
+        saveData();
+        renderDashboard();
+    });
+}
+
+// Add Item
+if (form) {
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        
+        const buyerName = buyerNameInput.value.trim();
+        const cardDetails = cardDetailsInput.value.trim();
+        const bidAmount = parseInt(bidAmountInput.value.trim(), 10);
+        
+        if (!buyerName || !cardDetails || isNaN(bidAmount)) return;
+
+        const batch = getActiveBatch();
+        if (!batch) return;
+        
+        if (!batch.buyers[buyerName]) {
+            batch.buyers[buyerName] = {
+                isPaid: false,
+                items: []
+            };
+        }
+        
+        batch.buyers[buyerName].items.push({
+            card: cardDetails,
+            price: bidAmount
+        });
+        
+        saveData();
+        renderDashboard();
+        
+        // Reset inputs except buyer name
+        cardDetailsInput.value = '';
+        bidAmountInput.value = '';
+        cardDetailsInput.focus();
+    });
+}
+
+// Clear Current Batch
+if (clearBatchBtn) {
+    clearBatchBtn.addEventListener('click', () => {
+        const batch = getActiveBatch();
+        if (!batch || Object.keys(batch.buyers).length === 0) return;
+        
+        if (confirm(`Are you sure you want to clear ALL buyers from '${batch.name}'?`)) {
+            batch.buyers = {};
+            saveData();
+            renderDashboard();
+        }
+    });
+}
+
+// Delete Current Batch
+if (deleteBatchBtn) {
+    deleteBatchBtn.addEventListener('click', () => {
+        const batchKeys = Object.keys(appData.batches);
+        if (batchKeys.length <= 1) {
+            alert("You cannot delete the only existing batch. Try 'Clear Buyers' instead, or create a new batch first.");
+            return;
+        }
+        
+        const batch = getActiveBatch();
+        if (!batch) return;
+        
+        if (confirm(`Are you sure you want to completely DELETE '${batch.name}'?`)) {
+            delete appData.batches[appData.activeBatchId];
+            appData.activeBatchId = Object.keys(appData.batches)[0];
+            saveData();
+            renderBatchSelect();
+            renderDashboard();
+        }
+    });
+}
+
+// EVENT DELEGATION for dynamic buttons (avoids inline onclick string issues)
+if (buyersContainer) {
+    buyersContainer.addEventListener('click', (e) => {
+        const target = e.target;
+        const button = target.closest('button');
+        const checkbox = target.closest('input[type="checkbox"]');
+        
+        if (checkbox && checkbox.classList.contains('paid-checkbox')) {
+            const buyerName = checkbox.getAttribute('data-buyer');
+            togglePaid(buyerName);
+            return;
+        }
+        
+        if (button) {
+            const buyerName = button.getAttribute('data-buyer');
+            if (!buyerName) return;
+            
+            if (button.classList.contains('copy-msg-btn')) {
+                copyMessage(buyerName);
+            } else if (button.classList.contains('clear-buyer-btn')) {
+                clearBuyer(buyerName);
+            } else if (button.classList.contains('edit-item-btn')) {
+                const index = parseInt(button.getAttribute('data-index'), 10);
+                editItem(buyerName, index);
+            } else if (button.classList.contains('delete-item-btn')) {
+                const index = parseInt(button.getAttribute('data-index'), 10);
+                deleteItem(buyerName, index);
+            }
+        }
+    });
+}
+
+function editItem(buyerName, index) {
+    const batch = getActiveBatch();
+    if (!batch || !batch.buyers[buyerName]) return;
+    
+    const item = batch.buyers[buyerName].items[index];
+    if (!item) return;
+
+    const newCard = prompt("Edit Card Name/Code:", item.card);
+    if (newCard === null) return; // Cancelled
+    
+    const newPriceStr = prompt("Edit Winning Bid Amount (₱):", item.price);
+    if (newPriceStr === null) return; // Cancelled
+    
+    const newPrice = parseInt(newPriceStr.trim(), 10);
+    
+    if (!newCard.trim() || isNaN(newPrice)) {
+        alert("Invalid input. Edit cancelled.");
+        return;
+    }
+    
+    batch.buyers[buyerName].items[index] = {
+        card: newCard.trim(),
+        price: newPrice
+    };
+    
+    saveData();
+    renderDashboard();
+}
+
+function deleteItem(buyerName, index) {
+    const batch = getActiveBatch();
+    if (!batch || !batch.buyers[buyerName]) return;
+    
+    const item = batch.buyers[buyerName].items[index];
+    if (!item) return;
+    
+    if (confirm(`Remove '${item.card}' from ${buyerName}'s cart?`)) {
+        batch.buyers[buyerName].items.splice(index, 1);
+        saveData();
+        renderDashboard();
+    }
+}
+
+function clearBuyer(buyerName) {
+    if (confirm(`Clear all items for ${buyerName}?`)) {
+        const batch = getActiveBatch();
+        if (batch && batch.buyers[buyerName]) {
+            delete batch.buyers[buyerName];
+            saveData();
+            renderDashboard();
+        }
+    }
+}
+
+function togglePaid(buyerName) {
+    const batch = getActiveBatch();
+    if (batch && batch.buyers[buyerName]) {
+        batch.buyers[buyerName].isPaid = !batch.buyers[buyerName].isPaid;
+        saveData();
+        renderDashboard();
+    }
+}
+
+function copyMessage(buyerName) {
+    const batch = getActiveBatch();
+    if (!batch || !batch.buyers[buyerName]) return;
+    
+    const buyerInfo = batch.buyers[buyerName];
+    if (buyerInfo.items.length === 0) return;
+    
+    let itemsText = '';
+    let total = 0;
+    
+    buyerInfo.items.forEach(item => {
+        itemsText += `[${item.card}] - ₱${item.price}\n`;
+        total += item.price;
+    });
+    
+    const message = `Hi bro, congrats on winning the bidding!
+
+Item(s):
+${itemsText}
+Total: ₱${total} + SF
+********
+LBC Rates:
+
++₱69 luzon
++₱84 outside Luzon
+********
+
+GCash:
+
+09661404299
+NOEMI ANTONIO I GOLLA`;
+
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(message).then(() => {
+            showToast(`Message copied for ${buyerName}!`);
+        }).catch(err => {
+            console.error('Failed to copy via navigator', err);
+            fallbackCopyUI(message);
+        });
+    } else {
+        fallbackCopyUI(message);
+    }
+}
+
+function fallbackCopyUI(msg) {
+    const textArea = document.createElement("textarea");
+    textArea.value = msg;
+    textArea.style.position = "fixed"; 
+    textArea.style.top = "-9999px";
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+        document.execCommand('copy');
+        showToast("Message copied (fallback mechanism)!");
+    } catch (err) {
+        alert("Clipboard API not supported. Could not copy auto. Please copy manually.");
+    }
+    document.body.removeChild(textArea);
+}
+
+function showToast(msg) {
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.classList.remove('hidden');
+    toast.classList.add('show');
+    
+    setTimeout(() => {
+        toast.classList.remove('show');
+    }, 3000);
+}
+
+// Escape HTML for security
+function escapeHtml(unsafe) {
+    if (unsafe == null) return '';
+    return String(unsafe)
+         .replace(/&/g, "&amp;")
+         .replace(/</g, "&lt;")
+         .replace(/>/g, "&gt;")
+         .replace(/"/g, "&quot;")
+         .replace(/'/g, "&#039;");
+}
+
+function renderBatchSelect() {
+    if (!batchSelect) return;
+    batchSelect.innerHTML = '';
+    
+    if (!appData || !appData.batches) return;
+    
+    const sortedBatches = Object.values(appData.batches).sort((a, b) => b.createdAt - a.createdAt);
+    
+    sortedBatches.forEach(batch => {
+        const option = document.createElement('option');
+        option.value = batch.id;
+        option.textContent = batch.name;
+        if (batch.id === appData.activeBatchId) {
+            option.selected = true;
+        }
+        batchSelect.appendChild(option);
+    });
+}
+
+function renderDashboard() {
+    if (!buyersContainer) return;
+    buyersContainer.innerHTML = '';
+    
+    const batch = getActiveBatch();
+    
+    if (currentBatchNameLabel) {
+        currentBatchNameLabel.textContent = batch ? batch.name : 'Unknown';
+    }
+    
+    let unpaidTotal = 0;
+    let paidTotal = 0;
+    
+    if (!batch || !batch.buyers || Object.keys(batch.buyers).length === 0) {
+        buyersContainer.innerHTML = '<div class="empty-state">No bids logged in this batch yet. Start adding items!</div>';
+        if (statsTotalUnpaid) statsTotalUnpaid.textContent = `Unpaid: ₱0`;
+        if (statsTotalPaid) statsTotalPaid.textContent = `Paid: ₱0`;
+        return;
+    }
+    
+    const buyerNames = Object.keys(batch.buyers);
+    
+    buyerNames.forEach(buyerName => {
+        const buyerInfo = batch.buyers[buyerName];
+        let total = 0;
+        
+        const cardDiv = document.createElement('div');
+        cardDiv.className = `buyer-card ${buyerInfo.isPaid ? 'paid' : ''}`;
+        
+        const safeBuyerName = escapeHtml(buyerName);
+        // data attributes are safe from quotes if using setAttribute or proper HTML escaping
+        const escapedAttributeValue = safeBuyerName.replace(/"/g, '&quot;');
+        
+        const header = document.createElement('div');
+        header.className = 'buyer-header';
+        
+        const isChecked = buyerInfo.isPaid ? 'checked' : '';
+        
+        header.innerHTML = `
+            <div class="buyer-title-group">
+                <span class="buyer-name">${safeBuyerName}</span>
+                <label class="paid-checkbox-label" title="Mark this buyer as paid">
+                    <input type="checkbox" class="paid-checkbox" data-buyer="${escapedAttributeValue}" ${isChecked}> Paid
+                </label>
+            </div>
+            <span style="font-size:0.8rem;color:var(--text-muted)">${buyerInfo.items.length} item(s)</span>
+        `;
+        
+        const itemsList = document.createElement('ul');
+        itemsList.className = 'buyer-items';
+        
+        if (Array.isArray(buyerInfo.items)) {
+            buyerInfo.items.forEach((item, index) => {
+                const itemPrice = typeof item.price === 'number' ? item.price : 0;
+                total += itemPrice;
+                const li = document.createElement('li');
+                li.className = 'item-row';
+                const safeCardName = escapeHtml(item.card);
+                li.innerHTML = `
+                    <div class="item-info">
+                        <span class="item-name">${safeCardName}</span> 
+                        <span class="item-price">₱${itemPrice}</span>
+                    </div>
+                    <div class="item-row-actions">
+                        <button class="edit-item-btn icon-btn" data-buyer="${escapedAttributeValue}" data-index="${index}" title="Edit Item">✎</button>
+                        <button class="delete-item-btn icon-btn danger" data-buyer="${escapedAttributeValue}" data-index="${index}" title="Remove Item">×</button>
+                    </div>
+                `;
+                itemsList.appendChild(li);
+            });
+        }
+        
+        if (buyerInfo.isPaid) {
+            paidTotal += total;
+        } else {
+            unpaidTotal += total;
+        }
+        
+        const totalDiv = document.createElement('div');
+        totalDiv.className = 'buyer-total';
+        const totalColor = buyerInfo.isPaid ? 'var(--success-color)' : 'var(--primary-color)';
+        totalDiv.innerHTML = `<span>Total:</span> <span style="color:${totalColor}">₱${total}</span>`;
+        
+        const actionsDiv = document.createElement('div');
+        actionsDiv.className = 'buyer-actions';
+        
+        const copyBtnClass = buyerInfo.isPaid ? 'secondary' : 'primary';
+        actionsDiv.innerHTML = `
+            <button class="copy-msg-btn ${copyBtnClass}" data-buyer="${escapedAttributeValue}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                Copy Msg
+            </button>
+            <button class="clear-buyer-btn danger outline" data-buyer="${escapedAttributeValue}">Clear</button>
+        `;
+        
+        cardDiv.appendChild(header);
+        cardDiv.appendChild(itemsList);
+        cardDiv.appendChild(totalDiv);
+        cardDiv.appendChild(actionsDiv);
+        
+        buyersContainer.appendChild(cardDiv);
+    });
+    
+    if (statsTotalUnpaid) statsTotalUnpaid.textContent = `Unpaid: ₱${unpaidTotal}`;
+    if (statsTotalPaid) statsTotalPaid.textContent = `Paid: ₱${paidTotal}`;
+}
+
+// Initialize safely
+document.addEventListener('DOMContentLoaded', () => {
+    loadData();
+});

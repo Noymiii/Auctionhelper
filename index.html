@@ -18,6 +18,7 @@
                 </div>
             </div>
             <div class="header-actions">
+                <button id="export-csv-btn" class="secondary" title="Export batch as CSV">📄 Export CSV</button>
                 <button id="clear-batch-btn" class="danger">Clear Buyers</button>
                 <button id="delete-batch-btn" class="danger outline">Delete Batch</button>
             </div>
@@ -27,8 +28,14 @@
             <h2>Add Item to Batch</h2>
             <form id="add-item-form">
                 <div class="form-group">
+                    <label for="quick-paste">⚡ Quick Paste (Name & Price)</label>
+                    <textarea id="quick-paste" rows="2" placeholder="e.g.&#10;Harold Singco Alfonso&#10;15"></textarea>
+                    <small class="help-text">Paste "Name\nPrice" here to auto-fill.</small>
+                </div>
+                <div class="form-group">
                     <label for="buyer-name">Buyer Name (Facebook Handle)</label>
-                    <input type="text" id="buyer-name" required placeholder="e.g., John Doe">
+                    <input type="text" id="buyer-name" list="buyer-names-list" required placeholder="e.g., John Doe" autocomplete="off">
+                    <datalist id="buyer-names-list"></datalist>
                 </div>
                 <div class="form-group">
                     <label for="card-details">Card Name / Code</label>
@@ -45,12 +52,18 @@
         <section class="dashboard-section card">
             <div class="dashboard-header">
                 <h2>Buyer Dashboard <span id="current-batch-name" class="badge"></span></h2>
-                <div class="stats">
-                    <span id="stats-total-unpaid">Unpaid: ₱0</span> | 
-                    <span id="stats-total-paid">Paid: ₱0</span>
+                <div class="stats-bar">
+                    <span id="stats-pending" class="stat-chip stat-pending">⏳ 0</span>
+                    <span id="stats-invoiced" class="stat-chip stat-invoiced">📩 0</span>
+                    <span id="stats-paid" class="stat-chip stat-paid">✅ 0</span>
+                    <span id="stats-shipped" class="stat-chip stat-shipped">📦 0</span>
                 </div>
             </div>
-            
+
+            <div class="search-bar">
+                <input type="text" id="search-buyers" placeholder="🔍  Search buyers...">
+            </div>
+
             <div id="buyers-container" class="buyers-grid">
                 <!-- Buyer profiles will be rendered here -->
             </div>

@@ -38,6 +38,8 @@ const statsPending = document.getElementById('stats-pending');
 const statsInvoiced = document.getElementById('stats-invoiced');
 const statsPaid = document.getElementById('stats-paid');
 const statsShipped = document.getElementById('stats-shipped');
+const statsRevenue = document.getElementById('stats-revenue');
+const statsCollected = document.getElementById('stats-collected');
 
 // ── Load / Save ──────────────────────────────────────────────
 function loadData() {
@@ -556,14 +558,32 @@ function renderDashboard() {
         currentBatchNameLabel.textContent = batch ? batch.name : 'Unknown';
     }
 
-    // Status counts
+    // Status counts and total revenue
     const counts = { pending: 0, invoiced: 0, paid: 0, shipped: 0 };
+    let totalRevenue = 0;
+    let collectedRevenue = 0;
 
     if (!batch || !batch.buyers || Object.keys(batch.buyers).length === 0) {
         buyersContainer.innerHTML = '<div class="empty-state">No bids logged in this batch yet. Start adding items!</div>';
-        updateStatsBar(counts);
+        updateStatsBar(counts, totalRevenue, collectedRevenue);
         return;
     }
+
+    // Compute counts and total revenue from ALL buyers (not filtered)
+    Object.values(batch.buyers).forEach(info => {
+        const st = info.status || 'pending';
+        if (counts[st] !== undefined) counts[st]++;
+        
+        if (Array.isArray(info.items)) {
+            info.items.forEach(item => {
+                const itemPrice = typeof item.price === 'number' ? item.price : 0;
+                totalRevenue += itemPrice;
+                if (st === 'paid' || st === 'shipped') {
+                    collectedRevenue += itemPrice;
+                }
+            });
+        }
+    });
 
     // Search filter
     const searchTerm = searchInput ? searchInput.value.trim().toLowerCase() : '';
@@ -575,20 +595,9 @@ function renderDashboard() {
 
     if (buyerNames.length === 0) {
         buyersContainer.innerHTML = '<div class="empty-state">No buyers match your search.</div>';
-        // Still compute counts from ALL buyers
-        Object.values(batch.buyers).forEach(info => {
-            const st = info.status || 'pending';
-            if (counts[st] !== undefined) counts[st]++;
-        });
-        updateStatsBar(counts);
+        updateStatsBar(counts, totalRevenue, collectedRevenue);
         return;
     }
-
-    // Compute counts from ALL buyers (not filtered)
-    Object.values(batch.buyers).forEach(info => {
-        const st = info.status || 'pending';
-        if (counts[st] !== undefined) counts[st]++;
-    });
 
     buyerNames.forEach(buyerName => {
         const buyerInfo = batch.buyers[buyerName];
@@ -679,14 +688,16 @@ function renderDashboard() {
         buyersContainer.appendChild(cardDiv);
     });
 
-    updateStatsBar(counts);
+    updateStatsBar(counts, totalRevenue, collectedRevenue);
 }
 
-function updateStatsBar(counts) {
+function updateStatsBar(counts, totalRevenue = 0, collectedRevenue = 0) {
     if (statsPending) statsPending.textContent = `⏳ ${counts.pending}`;
     if (statsInvoiced) statsInvoiced.textContent = `📩 ${counts.invoiced}`;
     if (statsPaid) statsPaid.textContent = `✅ ${counts.paid}`;
     if (statsShipped) statsShipped.textContent = `📦 ${counts.shipped}`;
+    if (statsRevenue) statsRevenue.textContent = `💰 ₱${totalRevenue.toLocaleString()}`;
+    if (statsCollected) statsCollected.textContent = `💳 ₱${collectedRevenue.toLocaleString()}`;
 }
 
 // ── Render Buyer Names Datalist ──────────────────────────────

@@ -124,6 +124,7 @@ select:focus {
     display: flex;
     gap: 0.5rem;
     flex-wrap: wrap;
+    align-items: center;
 }
 
 .stat-chip {
@@ -152,6 +153,25 @@ select:focus {
 .stat-shipped {
     background-color: rgba(107, 114, 128, 0.15);
     color: var(--shipped-color);
+}
+
+.divider {
+    width: 1px;
+    height: 1.5rem;
+    background-color: var(--border-color);
+    margin: 0 0.5rem;
+    display: inline-block;
+}
+
+.stat-revenue {
+    background-color: rgba(251, 191, 36, 0.15);
+    color: #fbbf24;
+}
+
+.stat-collected {
+    background-color: rgba(16, 185, 129, 0.2);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.4);
 }
 
 /* ── Search Bar ───────────────────────────────── */
